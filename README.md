@@ -119,6 +119,59 @@ extractor in `extract_cursor.py` does not cover)
   - System/user/assistant/tool turns with full content
   - Chat/agent ids, title, mode, created-at, code-context and diff flags
 
+### 10. `extract_opencode_v2.py`
+Extracts from OpenCode databases across schema generations — the current v2
+schema that `extract_opencode.py` does not see (it reads only the legacy
+`session`/`message`/`part` tables)
+- **Input**: an explicit `--db` path, e.g. `~/.local/share/opencode/opencode.db`
+  (also works on read-only snapshots/copies of the database)
+- **Formats**: SQLite (`opencode.db`)
+- **Includes**:
+  - User/assistant/system messages with `message_type`, model/provider,
+    agent, token usage and cost
+  - Text, reasoning, tool calls and tool results assembled from parts
+  - Session metadata (title, directory, slug, parent session, version,
+    timestamps, summary/token totals) and optional sidecar JSON from
+    `--storage` (`session_diff/`, `directory-readme/`, ...)
+- **Handles**:
+  - v2 schema: content in `session_v2` / `session_message` / `session_part`
+  - hybrid databases that keep several layers at once: embedded
+    `data.content` (followed when a message has no parts) and legacy
+    `part` rows (migrated sessions); assembly prefers `session_part`,
+    then legacy `part`, then embedded content, de-duplicating the user
+    `data.text` against part texts
+  - legacy-only databases (`session`/`message`/`part`), same output shape
+    as the DB branch of `extract_opencode.py`
+  - lone-surrogate escapes in source texts (sanitized to U+FFFD so the
+    output stays valid UTF-8 JSONL)
+
+### 11. `extract_antigravity.py`
+Extracts from Antigravity (IDE brain and `antigravity-cli` layouts) — no
+Antigravity coverage exists upstream yet
+- **Input**: an explicit `--root` directory containing `brain/` and
+  optionally `conversations/`, e.g. `~/.gemini/antigravity-cli`
+- **Formats**: brain transcript JSONL (+ chunked transcripts), step output
+  text files, system-message JSON, `.md` artifacts, SQLite conversation DBs
+- **Includes**:
+  - Messages from `brain/<uuid>/.system_generated/logs/transcript_full.jsonl`
+    (or `transcript.jsonl` / `logs/chunks/transcript*/*.jsonl`), mapped to
+    user/assistant roles with tool calls and step metadata preserved
+  - Per-step outputs from `.system_generated/steps/<n>/output.txt` attached
+    as `step_output`, system messages from `.system_generated/messages/*.json`,
+    and `.md` artifacts (with `.resolved`/`.metadata.json` companions)
+  - Uploads (`.user_uploaded/`) and `scratch/` files as an inventory
+    (path/bytes; text content only for small scratch files, binaries are
+    never embedded)
+- **Handles**:
+  - conversations without a transcript: emitted from their `.md` artifacts
+    alone, or via `conversations/<uuid>.db` when present
+  - DB-only conversations (no brain directory): emitted with `messages=[]`
+    and `db_steps[]` of printable strings decoded from the protobuf
+    `step_payload` blobs (source `antigravity-cli-db`) — a readable fallback,
+    not a full protobuf decode
+  - broken transcript lines (skipped and counted as `bad_lines`)
+  - lone-surrogate escapes in source texts (sanitized to U+FFFD)
+
 ## 🚀 Quick Start
 
 ### Installation
@@ -157,6 +210,14 @@ python3 extract_opencode.py
 
 # Extract from Cursor CLI (cursor-agent)
 python3 extract_cursor_cli.py
+
+# Extract from OpenCode v2/legacy-format databases (explicit DB path)
+python3 extract_opencode_v2.py --db ~/.local/share/opencode/opencode.db \
+  --output extracted_data/opencode_v2.jsonl
+
+# Extract from Antigravity (explicit root containing brain/ [+ conversations/])
+python3 extract_antigravity.py --root ~/.gemini/antigravity-cli \
+  --output extracted_data/antigravity.jsonl
 
 # Extract from ALL tools at once
 ./extract_all.sh
