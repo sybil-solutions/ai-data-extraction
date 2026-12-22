@@ -118,8 +118,8 @@ if [ ${#not_found[@]} -gt 0 ]; then
     echo ""
 fi
 
-# Count total conversations
-total_lines=$(cat extracted_data/*.jsonl 2>/dev/null | wc -l | tr -d ' ')
+# Count total conversations (excluding any prior combined file)
+total_lines=$(for f in extracted_data/*.jsonl; do case "$f" in *ALL_CONVERSATIONS_*) continue ;; esac; cat "$f"; done 2>/dev/null | wc -l | tr -d ' ')
 
 echo "📊 Total conversations extracted: $total_lines"
 echo ""
@@ -129,9 +129,9 @@ echo "📁 Output files:"
 ls -lh extracted_data/*.jsonl 2>/dev/null | awk '{print "   " $9 " (" $5 ")"}'
 echo ""
 
-# Create combined file
+# Create combined file (cat only *.jsonl; prior combined files excluded)
 combined_file="extracted_data/ALL_CONVERSATIONS_$(date +%Y%m%d_%H%M%S).jsonl"
-cat extracted_data/*.jsonl 2>/dev/null | grep -v "extraction.log" > "$combined_file"
+for f in extracted_data/*.jsonl; do case "$f" in *ALL_CONVERSATIONS_*) continue ;; esac; cat "$f"; done 2>/dev/null > "$combined_file"
 
 if [ -f "$combined_file" ]; then
     combined_size=$(ls -lh "$combined_file" | awk '{print $5}')
